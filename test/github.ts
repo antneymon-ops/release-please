@@ -22,7 +22,7 @@ import {resolve} from 'path';
 import * as snapshot from 'snap-shot-it';
 import * as sinon from 'sinon';
 
-import {GH_API_URL, GitHub, GitHubRelease} from '../src/github';
+import {GH_API_URL, GitHub, GitHubRelease, RepositoryInfo} from '../src/github';
 import {PullRequest} from '../src/pull-request';
 import {TagName} from '../src/util/tag-name';
 import {Version} from '../src/version';
@@ -129,6 +129,129 @@ describe('GitHub', () => {
           port: 3000,
         })
       ).instanceof(HttpProxyAgent);
+    });
+  });
+
+  describe('listRepositories', () => {
+    it('lists repositories for a user', async () => {
+      req
+        .get('/orgs/fake-owner')
+        .reply(404, {})
+        .get('/users/fake-owner/repos?per_page=100')
+        .reply(200, [
+          {
+            name: 'repo-a',
+            full_name: 'fake-owner/repo-a',
+            default_branch: 'main',
+            language: 'TypeScript',
+            private: false,
+            description: 'Repo A',
+            html_url: 'https://github.com/fake-owner/repo-a',
+          },
+          {
+            name: 'repo-b',
+            full_name: 'fake-owner/repo-b',
+            default_branch: 'develop',
+            language: null,
+            private: true,
+            description: null,
+            html_url: 'https://github.com/fake-owner/repo-b',
+          },
+        ]);
+
+      const repos: RepositoryInfo[] = await GitHub.listRepositories({
+        owner: 'fake-owner',
+        fetch,
+      });
+
+      expect(repos).to.have.length(2);
+      expect(repos[0]).to.deep.equal({
+        owner: 'fake-owner',
+        repo: 'repo-a',
+        fullName: 'fake-owner/repo-a',
+        defaultBranch: 'main',
+        language: 'TypeScript',
+        private: false,
+        description: 'Repo A',
+        url: 'https://github.com/fake-owner/repo-a',
+      });
+      expect(repos[1]).to.deep.equal({
+        owner: 'fake-owner',
+        repo: 'repo-b',
+        fullName: 'fake-owner/repo-b',
+        defaultBranch: 'develop',
+        language: null,
+        private: true,
+        description: null,
+        url: 'https://github.com/fake-owner/repo-b',
+      });
+      req.done();
+    });
+
+    it('lists repositories for an organization', async () => {
+      req
+        .get('/orgs/fake-org')
+        .reply(200, {login: 'fake-org'})
+        .get('/orgs/fake-org/repos?per_page=100')
+        .reply(200, [
+          {
+            name: 'org-repo',
+            full_name: 'fake-org/org-repo',
+            default_branch: 'main',
+            language: 'JavaScript',
+            private: false,
+            description: 'Org repo',
+            html_url: 'https://github.com/fake-org/org-repo',
+          },
+        ]);
+
+      const repos: RepositoryInfo[] = await GitHub.listRepositories({
+        owner: 'fake-org',
+        fetch,
+      });
+
+      expect(repos).to.have.length(1);
+      expect(repos[0]).to.deep.equal({
+        owner: 'fake-org',
+        repo: 'org-repo',
+        fullName: 'fake-org/org-repo',
+        defaultBranch: 'main',
+        language: 'JavaScript',
+        private: false,
+        description: 'Org repo',
+        url: 'https://github.com/fake-org/org-repo',
+      });
+      req.done();
+    });
+
+    it('uses a custom apiUrl for GitHub Enterprise Server', async () => {
+      const gheNock = nock('https://github.example.com/')
+        .get('/api/v3/orgs/corp-owner')
+        .reply(404, {})
+        .get('/api/v3/users/corp-owner/repos?per_page=100')
+        .reply(200, [
+          {
+            name: 'enterprise-repo',
+            full_name: 'corp-owner/enterprise-repo',
+            default_branch: 'main',
+            language: 'Go',
+            private: true,
+            description: 'Enterprise repo',
+            html_url: 'https://github.example.com/corp-owner/enterprise-repo',
+          },
+        ]);
+
+      const repos: RepositoryInfo[] = await GitHub.listRepositories({
+        owner: 'corp-owner',
+        apiUrl: 'https://github.example.com/api/v3',
+        fetch,
+      });
+
+      expect(repos).to.have.length(1);
+      expect(repos[0].url).to.equal(
+        'https://github.example.com/corp-owner/enterprise-repo'
+      );
+      gheNock.done();
     });
   });
 
