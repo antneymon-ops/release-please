@@ -85,6 +85,26 @@ interface GitHubCreateOptions {
   fetch?: any;
 }
 
+interface GitHubListRepositoriesOptions {
+  owner: string;
+  token?: string;
+  apiUrl?: string;
+  octokitAPIs?: OctokitAPIs;
+  proxy?: ProxyOption;
+  fetch?: any;
+}
+
+export interface RepositoryInfo {
+  owner: string;
+  repo: string;
+  fullName: string;
+  defaultBranch: string | undefined;
+  language: string | null;
+  private: boolean;
+  description: string | null;
+  url: string;
+}
+
 type CommitFilter = (commit: Commit) => boolean;
 
 interface GraphQLCommit {
@@ -317,6 +337,71 @@ export class GitHub {
       owner,
     });
     return data.default_branch;
+  }
+
+  /**
+   * Lists all repositories for an owner (user or organization). Supports
+   * GitHub Enterprise Server via the apiUrl option.
+   *
+   * @param {GitHubListRepositoriesOptions} options Configuration options
+   * @param {string} options.owner The GitHub user or organization name
+   * @param {string} options.token Optional. A GitHub API token for authentication.
+   * @param {string} options.apiUrl Optional. The base URL of the GitHub API.
+   *   Use for GitHub Enterprise Server (e.g. https://github.example.com/api/v3).
+   * @param {OctokitAPIs} options.octokitAPIs Optional. Override the internal
+   *   client with a pre-authenticated instance.
+   * @returns {RepositoryInfo[]} Array of repository information
+   * @throws {GitHubAPIError} on an API error
+   */
+  static async listRepositories(
+    options: GitHubListRepositoriesOptions
+  ): Promise<RepositoryInfo[]> {
+    const apiUrl = options.apiUrl ?? GH_API_URL;
+    const octokit: OctokitType =
+      options.octokitAPIs?.octokit ??
+      new Octokit({
+        baseUrl: apiUrl,
+        auth: options.token,
+        request: {
+          agent: this.createDefaultAgent(apiUrl, options.proxy),
+          fetch: options.fetch,
+        },
+      });
+    const repos: RepositoryInfo[] = [];
+    const paginateOpts = {
+      per_page: 100,
+    };
+    // Try listing as an org first; fall back to listing as a user if the
+    // owner is not an organization.
+    let isOrg = false;
+    try {
+      await octokit.orgs.get({org: options.owner});
+      isOrg = true;
+    } catch (_e) {
+      isOrg = false;
+    }
+    const repoData = isOrg
+      ? await octokit.paginate(octokit.repos.listForOrg, {
+          org: options.owner,
+          ...paginateOpts,
+        })
+      : await octokit.paginate(octokit.repos.listForUser, {
+          username: options.owner,
+          ...paginateOpts,
+        });
+    for (const r of repoData) {
+      repos.push({
+        owner: options.owner,
+        repo: r.name,
+        fullName: r.full_name,
+        defaultBranch: r.default_branch ?? undefined,
+        language: r.language ?? null,
+        private: r.private,
+        description: r.description ?? null,
+        url: r.html_url,
+      });
+    }
+    return repos;
   }
 
   /**

@@ -1620,4 +1620,44 @@ describe('CLI', () => {
       });
     }
   });
+
+  describe('list-repos', () => {
+    let listRepositoriesStub: sinon.SinonStub;
+    beforeEach(() => {
+      listRepositoriesStub = sandbox
+        .stub(GitHub, 'listRepositories')
+        .resolves([
+          {
+            owner: 'fake-owner',
+            repo: 'fake-repo',
+            fullName: 'fake-owner/fake-repo',
+            defaultBranch: 'main',
+            language: 'TypeScript',
+            private: false,
+            description: 'A fake repository',
+            url: 'https://github.com/fake-owner/fake-repo',
+          },
+        ]);
+    });
+
+    it('calls listRepositories with owner and default api-url', async () => {
+      await parser.parseAsync('list-repos --owner=fake-owner');
+      sinon.assert.calledOnceWithExactly(listRepositoriesStub, {
+        owner: 'fake-owner',
+        token: undefined,
+        apiUrl: 'https://api.github.com',
+      });
+    });
+
+    it('calls listRepositories with custom api-url for Enterprise', async () => {
+      await parser.parseAsync(
+        'list-repos --owner=fake-owner --token=my-token --api-url=https://github.example.com/api/v3'
+      );
+      sinon.assert.calledOnceWithExactly(listRepositoriesStub, {
+        owner: 'fake-owner',
+        token: 'my-token',
+        apiUrl: 'https://github.example.com/api/v3',
+      });
+    });
+  });
 });

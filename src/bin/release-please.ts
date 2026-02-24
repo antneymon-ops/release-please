@@ -17,6 +17,7 @@
 import {coerceOption} from '../util/coerce-option';
 import * as yargs from 'yargs';
 import {GitHub, GH_API_URL, GH_GRAPHQL_URL} from '../github';
+import type {RepositoryInfo} from '../github';
 import {Manifest, ManifestOptions, ROOT_PROJECT_PATH} from '../manifest';
 import {ChangelogSection, buildChangelogSections} from '../changelog-notes';
 import {logger, setLogger, CheckpointLogger} from '../util/logger';
@@ -154,6 +155,12 @@ interface BootstrapArgs
   initialVersion?: string;
 }
 interface DebugConfigArgs extends GitHubArgs, ManifestArgs {}
+
+interface ListReposArgs {
+  token?: string;
+  apiUrl?: string;
+  owner: string;
+}
 
 function gitHubOptions(yargs: yargs.Argv): yargs.Argv {
   return yargs
@@ -809,6 +816,43 @@ const debugConfigCommand: yargs.CommandModule<{}, DebugConfigArgs> = {
   },
 };
 
+const listReposCommand: yargs.CommandModule<{}, ListReposArgs> = {
+  command: 'list-repos',
+  describe:
+    'list all repositories for an owner. Supports GitHub Enterprise Server via --api-url.',
+  builder(yargs) {
+    return yargs
+      .option('token', {
+        describe: 'GitHub token with repo read permissions',
+        type: 'string',
+      })
+      .option('api-url', {
+        describe:
+          'URL to use when making API requests (e.g. https://github.example.com/api/v3 for GitHub Enterprise Server)',
+        default: GH_API_URL,
+        type: 'string',
+      })
+      .option('owner', {
+        describe: 'GitHub user or organization name to list repositories for',
+        type: 'string',
+        demand: true,
+      })
+      .middleware(_argv => {
+        const argv = _argv as ListReposArgs;
+        if (argv.token) argv.token = coerceOption(argv.token);
+        if (argv.apiUrl) argv.apiUrl = coerceOption(argv.apiUrl);
+      });
+  },
+  async handler(argv) {
+    const repos: RepositoryInfo[] = await GitHub.listRepositories({
+      owner: argv.owner,
+      token: argv.token,
+      apiUrl: argv.apiUrl,
+    });
+    console.log(JSON.stringify(repos, null, 2));
+  },
+};
+
 async function buildGitHub(argv: GitHubArgs): Promise<GitHub> {
   const [owner, repo] = parseGithubRepoUrl(argv.repoUrl);
   const github = await GitHub.create({
@@ -828,6 +872,7 @@ export const parser = yargs
   .command(createManifestReleaseCommand)
   .command(bootstrapCommand)
   .command(debugConfigCommand)
+  .command(listReposCommand)
   .option('debug', {
     describe: 'print verbose errors (use only for local debugging).',
     default: false,
