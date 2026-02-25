@@ -45,19 +45,19 @@ export function filterCommits(
   changelogSections?: ChangelogSection[]
 ): ConventionalCommit[] {
   changelogSections = changelogSections ?? DEFAULT_CHANGELOG_SECTIONS;
-  const hiddenSections: Array<string> = [];
-  const visibleSections: Array<string> = [];
+  const hiddenSections: Set<string> = new Set();
+  const visibleSections: Set<string> = new Set();
   for (const section of changelogSections) {
-    if (!section.hidden) visibleSections.push(section.type);
-    else hiddenSections.push(section.type);
+    if (!section.hidden) visibleSections.add(section.type);
+    else hiddenSections.add(section.type);
   }
   return commits.filter(commit => {
-    const isBreaking = commit.notes.find(note => {
-      return note.title === BREAKING_CHANGE_NOTE;
-    });
+    const isBreaking = commit.notes.some(
+      note => note.title === BREAKING_CHANGE_NOTE
+    );
     return (
-      visibleSections.includes(commit.type) ||
-      (isBreaking && hiddenSections.includes(commit.type))
+      visibleSections.has(commit.type) ||
+      (isBreaking && hiddenSections.has(commit.type))
     );
   });
 }

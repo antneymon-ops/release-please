@@ -107,9 +107,6 @@ export class CommitSplit {
               break;
             }
           }
-        } else if (this.packagePaths) {
-          // only track paths under this.packagePaths
-          pkgName = this.packagePaths.find(p => file.indexOf(`${p}/`) === 0);
         } else {
           // track paths by top level folder
           pkgName = splitPath[0];
