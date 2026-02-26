@@ -187,12 +187,15 @@ export class MavenWorkspace extends WorkspacePlugin<MavenArtifact> {
       const candidatePaths = Object.values(candidatesByPackage).map(
         candidate => candidate.path
       );
+      // Use a Set for O(1) exact-match lookups before falling back to the
+      // more expensive prefix scan.
+      const candidatePathsSet = new Set(candidatePaths);
       // Find artifacts that are in an existing candidate release
       return Array.from(graph.values())
-        .filter(({value}) =>
-          candidatePaths.find(
-            path => value.path === path || value.path.startsWith(`${path}/`)
-          )
+        .filter(
+          ({value}) =>
+            candidatePathsSet.has(value.path) ||
+            candidatePaths.some(path => value.path.startsWith(`${path}/`))
         )
         .map(({value}) => this.packageNameFromPackage(value));
     }

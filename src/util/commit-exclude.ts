@@ -18,13 +18,30 @@ import {normalizePaths} from './commit-utils';
 
 export type CommitExcludeConfig = Pick<ReleaserConfig, 'excludePaths'>;
 
+// Pre-computed data for a single package path's exclusion rules.
+interface ExcludeData {
+  // null means ROOT_PROJECT_PATH (matches all files)
+  packagePrefix: string | null;
+  // null entries mean ROOT_PROJECT_PATH (excludes all files in the package)
+  excludePrefixes: (string | null)[];
+}
+
 export class CommitExclude {
-  private excludePaths: Record<string, string[]> = {};
+  // Pre-computed prefix strings to avoid repeated string concatenation in the
+  // hot path (called once per commit per configured path).
+  private excludeData: Record<string, ExcludeData> = {};
 
   constructor(config: Record<string, CommitExcludeConfig>) {
     Object.entries(config).forEach(([path, releaseConfig]) => {
       if (releaseConfig.excludePaths) {
-        this.excludePaths[path] = normalizePaths(releaseConfig.excludePaths);
+        const normalized = normalizePaths(releaseConfig.excludePaths);
+        this.excludeData[path] = {
+          packagePrefix:
+            path === ROOT_PROJECT_PATH ? null : `${path}/`,
+          excludePrefixes: normalized.map(p =>
+            p === ROOT_PROJECT_PATH ? null : `${p}/`
+          ),
+        };
       }
     });
   }
@@ -34,9 +51,10 @@ export class CommitExclude {
   ): Record<string, T[]> {
     const filteredCommitsPerPath: Record<string, T[]> = {};
     Object.entries(commitsPerPath).forEach(([path, commits]) => {
-      if (this.excludePaths[path]) {
+      if (this.excludeData[path]) {
+        const {packagePrefix, excludePrefixes} = this.excludeData[path];
         commits = commits.filter(commit =>
-          this.shouldInclude(commit, this.excludePaths[path], path)
+          this.shouldInclude(commit, packagePrefix, excludePrefixes)
         );
       }
       filteredCommitsPerPath[path] = commits;
@@ -44,20 +62,27 @@ export class CommitExclude {
     return filteredCommitsPerPath;
   }
 
+  // Single-pass check: include the commit if at least one file that belongs to
+  // this package path is NOT covered by any of the exclude prefixes.
+  // A commit with no relevant files is excluded (vacuously all relevant files
+  // are excluded).
   private shouldInclude(
     commit: Commit,
-    excludePaths: string[],
-    packagePath: string
+    packagePrefix: string | null,
+    excludePrefixes: (string | null)[]
   ): boolean {
-    return (
-      !commit.files ||
-      !commit.files
-        .filter(file => this.isRelevant(file, packagePath))
-        .every(file => excludePaths.some(path => this.isRelevant(file, path)))
-    );
-  }
-
-  private isRelevant(file: string, path: string) {
-    return path === ROOT_PROJECT_PATH || file.indexOf(`${path}/`) === 0;
+    if (!commit.files) return true;
+    let hasRelevantFile = false;
+    for (const file of commit.files) {
+      // Skip files that don't belong to this package path.
+      if (packagePrefix !== null && !file.startsWith(packagePrefix)) continue;
+      hasRelevantFile = true;
+      // If no exclude prefix covers this file, the commit must be included.
+      const excluded = excludePrefixes.some(
+        prefix => prefix === null || file.startsWith(prefix)
+      );
+      if (!excluded) return true;
+    }
+    return !hasRelevantFile;
   }
 }
