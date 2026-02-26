@@ -925,13 +925,21 @@ export class Manifest {
     const openPullRequests = await this.findOpenReleasePullRequests();
     const snoozedPullRequests = await this.findSnoozedReleasePullRequests();
 
+    // Build Maps keyed by headBranchName for O(1) lookups inside the loop.
+    const openByBranch = new Map(
+      openPullRequests.map(pr => [pr.headBranchName, pr])
+    );
+    const snoozedByBranch = new Map(
+      snoozedPullRequests.map(pr => [pr.headBranchName, pr])
+    );
+
     if (this.sequentialCalls) {
       const pullRequests: PullRequest[] = [];
       for (const pullRequest of candidatePullRequests) {
         const resultPullRequest = await this.createOrUpdatePullRequest(
           pullRequest,
-          openPullRequests,
-          snoozedPullRequests
+          openByBranch,
+          snoozedByBranch
         );
         if (resultPullRequest) pullRequests.push(resultPullRequest);
       }
@@ -942,8 +950,8 @@ export class Manifest {
         promises.push(
           this.createOrUpdatePullRequest(
             pullRequest,
-            openPullRequests,
-            snoozedPullRequests
+            openByBranch,
+            snoozedByBranch
           )
         );
       }
@@ -1019,14 +1027,11 @@ export class Manifest {
 
   private async createOrUpdatePullRequest(
     pullRequest: ReleasePullRequest,
-    openPullRequests: PullRequest[],
-    snoozedPullRequests: PullRequest[]
+    openPullRequests: Map<string, PullRequest>,
+    snoozedPullRequests: Map<string, PullRequest>
   ): Promise<PullRequest | undefined> {
     // look for existing, open pull request
-    const existing = openPullRequests.find(
-      openPullRequest =>
-        openPullRequest.headBranchName === pullRequest.headRefName
-    );
+    const existing = openPullRequests.get(pullRequest.headRefName);
     if (existing) {
       return this.alwaysUpdate
         ? await this.updateExistingPullRequest(existing, pullRequest)
@@ -1034,10 +1039,7 @@ export class Manifest {
     }
 
     // look for closed, snoozed pull request
-    const snoozed = snoozedPullRequests.find(
-      openPullRequest =>
-        openPullRequest.headBranchName === pullRequest.headRefName
-    );
+    const snoozed = snoozedPullRequests.get(pullRequest.headRefName);
     if (snoozed) {
       return this.alwaysUpdate
         ? await this.updateExistingPullRequest(snoozed, pullRequest)
